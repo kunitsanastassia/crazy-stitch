@@ -10,10 +10,12 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 from bot.db import SettingsStore
+from bot.replies import Reply, ReplyQueue
 from bot.access import router as access_router, AccessGate, owner
 
 router = Router()
 store = SettingsStore()
+replies = ReplyQueue()
 MAX_BOUND = 1_000_000_000
 
 
@@ -85,7 +87,7 @@ async def toggle(message: Message, bot: Bot):
 
 
 @router.message(F.dice.emoji == "🎲")
-async def roll(message: Message):
+async def roll(message: Message, bot: Bot):
     if message.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
         return
     setting = await store.get(message.chat.id, topic_id(message))
@@ -93,11 +95,16 @@ async def roll(message: Message):
         return
     low, high, _ = setting
     number = low + secrets.randbelow(high - low + 1)
-    await message.reply(f"🎲 Выпало: {number}\nДиапазон: {low}–{high}")
+    name = message.from_user.first_name if message.from_user and not message.sender_chat else ""
+    text = f"{name}, твой результат: {number} 🎲" if name else f"Твой результат: {number} 🎲"
+    replies.put(bot, Reply(message.chat.id, message.message_thread_id if message.is_topic_message else None, message.message_id, text))
 
 
 async def main():
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger('aiogram.event').disabled = True
+    logging.getLogger('aiogram.dispatcher').setLevel(logging.CRITICAL)
+    logging.getLogger('aiohttp').setLevel(logging.CRITICAL)
     token = os.environ.get("BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("Укажите BOT_TOKEN в .env")
@@ -109,9 +116,15 @@ async def main():
     dispatcher.message.outer_middleware(AccessGate())
     dispatcher.include_router(access_router)
     dispatcher.include_router(router)
+
+    @dispatcher.errors()
+    async def safe_error(event):
+        logging.warning('Telegram update processing failed')
+        return True
     try:
         await dispatcher.start_polling(bot, allowed_updates=["message", "my_chat_member", "callback_query"])
     finally:
+        await replies.close()
         await bot.session.close()
 
 

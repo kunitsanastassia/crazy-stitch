@@ -36,11 +36,11 @@ def keyboard(chat_id):
     ])
 
 
-async def notify(bot, chat, actor=None):
+async def notify(bot, chat):
     try:
-        await bot.send_message(owner(), f"🎲 Новое сообщество: {chat.title}\nID: {chat.id}\nДобавил: {actor.full_name if actor else 'неизвестно'}", reply_markup=keyboard(chat.id))
+        await bot.send_message(owner(), f"🎲 Новое сообщество: {chat.title}\nID: {chat.id}", reply_markup=keyboard(chat.id))
     except Exception:
-        logging.exception("Could not notify owner; use /chats")
+        logging.warning("Could not notify owner; use /chats")
 
 
 @router.my_chat_member()
@@ -51,7 +51,7 @@ async def membership(event: ChatMemberUpdated, bot: Bot):
     present = member.status not in ("left", "kicked") and getattr(member, "is_member", True)
     status, new = register(event.chat, present)
     if new:
-        await notify(bot, event.chat, event.from_user)
+        await notify(bot, event.chat)
 
 
 class AccessGate(BaseMiddleware):
