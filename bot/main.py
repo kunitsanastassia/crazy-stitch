@@ -10,6 +10,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 from bot.db import SettingsStore
+from bot.access import router as access_router, AccessGate, owner
 
 router = Router()
 store = SettingsStore()
@@ -100,12 +101,16 @@ async def main():
     token = os.environ.get("BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("Укажите BOT_TOKEN в .env")
+    if owner() <= 0:
+        raise RuntimeError('Укажите корректный OWNER_ID')
     await store.initialize()
     bot = Bot(token=token)
     dispatcher = Dispatcher()
+    dispatcher.message.outer_middleware(AccessGate())
+    dispatcher.include_router(access_router)
     dispatcher.include_router(router)
     try:
-        await dispatcher.start_polling(bot, allowed_updates=["message"])
+        await dispatcher.start_polling(bot, allowed_updates=["message", "my_chat_member", "callback_query"])
     finally:
         await bot.session.close()
 
